@@ -20,18 +20,18 @@ export function WebSocketProvider({ children }) {
   const [connectCount, setConnectCount] = useState(0);
 
   const clientRef = useRef(null);
-  const subscriptionsRef = useRef(new Map());
+  const channelsRef = useRef(new Map());
   const nextSubIdRef = useRef(1);
 
-  const attachStompSubscription = useCallback((client, entry) => {
-    if (!client?.connected) {
+  const attachChannelSubscription = useCallback((client, destination, channel) => {
+    if (!client?.connected || channel.listeners.size === 0) {
       return;
     }
     try {
-      if (entry.stompSub) {
-        entry.stompSub.unsubscribe();
+      if (channel.stompSub) {
+        channel.stompSub.unsubscribe();
       }
-      entry.stompSub = client.subscribe(entry.destination, (frame) => {
+      channel.stompSub = client.subscribe(destination, (frame) => {
         let parsedBody = frame.body;
         if (frame.body) {
           try {
@@ -40,10 +40,16 @@ export function WebSocketProvider({ children }) {
             parsedBody = frame.body;
           }
         }
-        entry.handler(parsedBody, frame);
+        channel.listeners.forEach((listener) => {
+          try {
+            listener(parsedBody, frame);
+          } catch {
+            // Isolate listener errors so other subscribers on the same destination still receive events
+          }
+        });
       });
     } catch {
-      entry.stompSub = null;
+      channel.stompSub = null;
     }
   }, []);
 
@@ -60,7 +66,7 @@ export function WebSocketProvider({ children }) {
 
     let isDisposed = false;
     let hasConnectedOnce = false;
-    const activeSubscriptions = subscriptionsRef.current;
+    const activeChannels = channelsRef.current;
     setConnectionStatus('CONNECTING');
 
     const stompClient = new Client({
@@ -80,8 +86,8 @@ export function WebSocketProvider({ children }) {
         setConnectionStatus('CONNECTED');
         setConnectCount((prev) => prev + 1);
 
-        activeSubscriptions.forEach((entry) => {
-          attachStompSubscription(stompClient, entry);
+        activeChannels.forEach((channel, destination) => {
+          attachChannelSubscription(stompClient, destination, channel);
         });
       },
       onDisconnect: () => {
@@ -106,14 +112,14 @@ export function WebSocketProvider({ children }) {
 
     return () => {
       isDisposed = true;
-      activeSubscriptions.forEach((entry) => {
-        if (entry.stompSub) {
+      activeChannels.forEach((channel) => {
+        if (channel.stompSub) {
           try {
-            entry.stompSub.unsubscribe();
+            channel.stompSub.unsubscribe();
           } catch {
             // Ignore teardown errors when socket is already closing
           }
-          entry.stompSub = null;
+          channel.stompSub = null;
         }
       });
       stompClient.deactivate();
@@ -121,31 +127,42 @@ export function WebSocketProvider({ children }) {
         clientRef.current = null;
       }
     };
-  }, [isAuthenticated, token, attachStompSubscription]);
+  }, [isAuthenticated, token, attachChannelSubscription]);
 
   const subscribe = useCallback(
     (destination, handler) => {
       const id = nextSubIdRef.current++;
-      const entry = { destination, handler, stompSub: null };
-      subscriptionsRef.current.set(id, entry);
+      let channel = channelsRef.current.get(destination);
+      const isNewChannel = !channel;
+      if (!channel) {
+        channel = { stompSub: null, listeners: new Map() };
+        channelsRef.current.set(destination, channel);
+      }
+      channel.listeners.set(id, handler);
 
-      if (clientRef.current?.connected) {
-        attachStompSubscription(clientRef.current, entry);
+      if ((isNewChannel || !channel.stompSub) && clientRef.current?.connected) {
+        attachChannelSubscription(clientRef.current, destination, channel);
       }
 
       return () => {
-        const current = subscriptionsRef.current.get(id);
-        if (current?.stompSub) {
-          try {
-            current.stompSub.unsubscribe();
-          } catch {
-            // Ignore unsubscribe errors on closed sockets
-          }
+        const current = channelsRef.current.get(destination);
+        if (!current) {
+          return;
         }
-        subscriptionsRef.current.delete(id);
+        current.listeners.delete(id);
+        if (current.listeners.size === 0) {
+          if (current.stompSub) {
+            try {
+              current.stompSub.unsubscribe();
+            } catch {
+              // Ignore unsubscribe errors on closed sockets
+            }
+          }
+          channelsRef.current.delete(destination);
+        }
       };
     },
-    [attachStompSubscription]
+    [attachChannelSubscription]
   );
 
   const publish = useCallback((destination, payload) => {
