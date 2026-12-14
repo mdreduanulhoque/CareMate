@@ -17,7 +17,7 @@ These rules apply to the entire CareMate repository (`d:\AAAAAAAAAAAAAAA\CareMat
 - **JDK:** Target **Java 21**. Use `C:\Users\Reduan\.jdks\jbr-21.0.11` (`JAVA_HOME`) rather than JDK 27 on default PATH to guarantee full compatibility with Spring Boot 3.x and annotation processors.
 - **Build Tool:** Use the project's Maven Wrapper (`backend/mvnw.cmd`) so builds do not depend on a global Maven install.
 - **Frontend Runtime:** Node.js 22 + npm + Vite + React + Tailwind CSS inside `frontend/`.
-- **Database:** XAMPP MariaDB 10.4 / MySQL 8.0 compatible (`carebridge` schema). Manage all schema changes exclusively with **Flyway** migrations (`spring.jpa.hibernate.ddl-auto=validate`, Flyway `9.22.3` for MariaDB 10.4 + MySQL 8.0 compatibility).
+- **Database:** XAMPP MariaDB 10.4 / MySQL 8.0 compatible (`carebridge` schema). Manage all schema changes exclusively with **Flyway** migrations (`spring.jpa.hibernate.ddl-auto=validate`, Flyway `9.22.3` for MariaDB 10.4 + MySQL 8.0 compatibility), and always update root `DB_Schema.sql` to stay in sync whenever any migration modifies the database schema.
 - **Branding & Package:** Brand the application as **CareBridge** using Java root package `com.carebridge`.
 - **Secrets Hygiene:** Never commit passwords, JWT signing secrets, or local connection strings. Keep secrets in untracked local config (`application-local.properties`, `.env.local`) and maintain sanitized `*.example` templates in Git.
 
